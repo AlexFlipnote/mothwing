@@ -6,6 +6,7 @@ export default defineConfig({
   sitemap: { sections: ["notes"] },
   robots: { block: ["GPTBot"] },
   cname: true,
+  redirects: { "/moths/": "/notes/" },
   csp: true,
   minify: true,
   activeLinks: true

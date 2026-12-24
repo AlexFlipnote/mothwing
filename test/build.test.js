@@ -657,6 +657,114 @@ describe("links", () => {
   })
 })
 
+describe("redirects", () => {
+  /** @type {string[]} */
+  const dirs = []
+  after(() => dirs.forEach(dir => fs.rmSync(dir, { recursive: true, force: true })))
+
+  /**
+   * Builds a site whose front page and /new/ are there to go to.
+   * @param {import("../src/config.js").Config} config
+   * @param {Record<string, string>} [pages] More files of its pages folder
+   * @returns {Promise<(file: string) => string>} Reads a file of the build
+   */
+  async function buildRedirects(config, pages = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mothwing-redirects-"))
+    dirs.push(dir)
+    const plain = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>"
+    for (const [file, text] of Object.entries({ "index.html": plain, "new.html": plain, ...pages })) {
+      fs.mkdirSync(path.dirname(path.join(dir, "src/pages", file)), { recursive: true })
+      fs.writeFileSync(path.join(dir, "src/pages", file), text)
+    }
+    await quietBuild(resolveConfig(config, dir))
+    return (file) => fs.readFileSync(path.join(dir, "dist", file), "utf8")
+  }
+
+  const custom = (head = "") => `<!doctype html><html><head><meta charset="utf-8">${head}</head><body>${"<p>{{ redirect.from }} to {{ redirect.to }}</p>"}</body></html>`
+
+  it("writes a page that sends visitors on, kept out of the sitemap", async () => {
+    const read = await buildRedirects({ domain: "example.com", sitemap: { dates: false }, redirects: { "/old/": "/new/", "/a/b": "/new/#top", "/old.html": "https://other.example/?a=1&b=2" } })
+    const page = read("old/index.html")
+    assert.ok(page.includes("<meta http-equiv=\"refresh\" content=\"0; url=/new/\">"))
+    assert.ok(page.includes("<link rel=\"canonical\" href=\"https://example.com/new/\">"))
+    assert.ok(page.includes("<a href=\"/new/\">/new/</a>"))
+    assert.ok(read("a/b/index.html").includes("url=/new/#top"))
+    assert.ok(read("old.html").includes("url=https://other.example/?a=1&amp;b=2"))
+    assert.deepEqual(read("sitemap.xml").match(/<loc>[^<]*/g), ["<loc>https://example.com/", "<loc>https://example.com/new/"])
+  })
+
+  it("leaves out the canonical URL of a path without a domain", async () => {
+    const page = (await buildRedirects({ redirects: { "/old/": "/new/" } }))("old/index.html")
+    assert.ok(!page.includes("canonical"))
+    assert.ok(page.includes("http-equiv=\"refresh\""))
+  })
+
+  it("uses the site's own page, which isn't a page by itself", async () => {
+    const read = await buildRedirects({ redirects: { "/old/": "/new/" } }, { "redirect.html": custom() })
+    assert.ok(read("old/index.html").includes("<p>/old/ to /new/</p>"))
+    assert.ok(read("old/index.html").includes("content=\"0; url=/new/\""))
+    assert.throws(() => read("redirect/index.html"))
+    const named = await buildRedirects({ redirects: { "/old/": "/new/" }, redirectPage: "moved.html" }, { "moved.html": custom() })
+    assert.ok(named("old/index.html").includes("<p>/old/ to /new/</p>"))
+  })
+
+  it("leaves redirect.html as any other page without redirects", async () => {
+    const read = await buildRedirects({}, { "redirect.html": "<p>Mine</p>" })
+    assert.ok(read("redirect/index.html").includes("Mine"))
+  })
+
+  it("keeps the page's own refresh, and gives <x-seo> the new URL", async () => {
+    const head = "<meta http-equiv=\"refresh\" content=\"3; url={{ redirect.to }}\"><x-seo title=\"Moved\" description=\"Gone\"/>"
+    const page = (await buildRedirects({ domain: "example.com", csp: true, minify: true, redirects: { "/old/": "/new/" } }, { "redirect.html": custom(head) }))("old/index.html")
+    assert.deepEqual(page.match(/http-equiv="refresh" content="[^"]*"/g), ["http-equiv=\"refresh\" content=\"3; url=/new/\""])
+    assert.deepEqual(page.match(/rel="canonical" href="[^"]*"/g), ["rel=\"canonical\" href=\"https://example.com/new/\""])
+    assert.ok(page.includes("Content-Security-Policy"))
+  })
+
+  it("fails on a redirect to nothing, naming it", async () => {
+    await assert.rejects(buildRedirects({ redirects: { "/old/": "/gone/" } }, { "redirect.html": "<meta charset=\"utf-8\"><p>Moved</p>" }), /\/gone\/ on the redirect from \/old\//)
+  })
+
+  it("won't take over a page that exists", async () => {
+    await assert.rejects(buildRedirects({ redirects: { "/new": "/" } }), /redirects: "\/new" is a page already, pages\/new\.html/)
+  })
+
+  it("throws on redirects that can't work", () => {
+    /** @type {[Record<string, any>, RegExp][]} */
+    const bad = [
+      [{ "old/": "/new/" }, /"old\/" has to be a path on the site/],
+      [{ "/../old/": "/new/" }, /has to be a path on the site/],
+      [{ "/old/?a=1": "/new/" }, /has to be a path on the site/],
+      [{ "/old/": "new/" }, /has to go to a path on the site/],
+      [{ "/old/": "javascript:alert(1)" }, /has to go to a path on the site/],
+      [{ "/old/": undefined }, /has to go to a path on the site/],
+      [{ "/old/": "/new/", "/old": "/" }, /"\/old\/" and "\/old" are the same page/],
+      [{ "/a/": "/a" }, /\/a\/ -> \/a\/ goes in a circle/],
+      [{ "/a/": "/b/#x", "/b/": "/a/" }, /\/a\/ -> \/b\/ -> \/a\/ goes in a circle/]
+    ]
+    for (const [redirects, message] of bad) assert.throws(() => resolveConfig({ redirects }, ROOT), message)
+    assert.doesNotThrow(() => resolveConfig({ redirects: { "/a/": "/b/", "/b/": "/c/" } }, ROOT))
+  })
+
+  it("renders them again in dev when their page changes", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mothwing-redirects-"))
+    dirs.push(dir)
+    fs.mkdirSync(path.join(dir, "src/pages"), { recursive: true })
+    const site = resolveConfig({ redirects: { "/old/": "/new/" } }, dir)
+    const log = console.log
+    console.log = () => {}
+    try {
+      const { deps } = await renderSite(site)
+      assert.deepEqual(pagesUsing(deps, "pages/redirect.html"), ["redirect.html"])
+      fs.writeFileSync(path.join(dir, "src/pages/redirect.html"), custom())
+      await renderSite(site, { only: new Set(["redirect.html"]) })
+    } finally {
+      console.log = log
+    }
+    assert.ok(fs.readFileSync(path.join(dir, "dist/old/index.html"), "utf8").includes("<p>/old/ to /new/</p>"))
+  })
+})
+
 describe("plural", () => {
   it("counts one, none and many", () => {
     assert.equal(plural(1, "page"), "1 page")

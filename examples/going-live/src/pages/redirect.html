@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <x-html src="partials/head.html"/>
+    <x-seo title="Moved" description="This page has a new home."/>
+  </head>
+  <body>
+    <h1>Flown off</h1>
+    <p>What was at {{ redirect.from }} is now at <a href="{{ redirect.to }}">{{ redirect.to }}</a>.</p>
+  </body>
+</html>

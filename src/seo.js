@@ -1,4 +1,5 @@
 import { escapeHtml, unescapeHtml } from "./html.js"
+import { redirectUrl } from "./redirects.js"
 
 /**
  * @param {string} description HTML, as the <x-seo> attribute has it
@@ -43,7 +44,9 @@ export function seoTags(site, route, attrs) {
   const named = !siteName || unescapeHtml(pageTitle) === site.seo.siteName ? pageTitle : `${pageTitle} - ${siteName}`
   const title = route.url === "/" || unescapeHtml(named).length <= maxTitle ? named : pageTitle
 
-  const url = site.url ? `${site.url}${route.url}` : null
+  // A redirect's page is about the one it goes to
+  const target = site.url && route.redirect ? redirectUrl(site, route.redirect) : null
+  const url = target ? escapeHtml(target) : site.url ? `${site.url}${route.url}` : null
   /**
    * @param {string} key
    * @param {string} name

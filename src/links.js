@@ -41,7 +41,9 @@ export function checkLinks(site, routes, pages) {
 
   for (const [i, route] of routes.entries()) {
     const base = new URL(route.url, "http://mothwing.invalid")
-    for (const link of pathLinks(pages[i])) {
+    // A redirect goes somewhere even when its page has no link to it
+    const target = route.redirect?.startsWith("/") ? [route.redirect] : []
+    for (const link of new Set([...target, ...pathLinks(pages[i])])) {
       const { pathname } = new URL(link, base)
       let file
       try {
@@ -60,7 +62,7 @@ export function checkLinks(site, routes, pages) {
 
       const on = broken.get(file) ?? new Set()
       broken.set(file, on)
-      on.add(posix(path.relative(site.src, path.join(site.pages, route.source))))
+      on.add(link === route.redirect ? `the redirect from ${route.url}` : posix(path.relative(site.src, path.join(site.pages, route.source))))
     }
   }
 

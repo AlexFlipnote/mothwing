@@ -2,6 +2,7 @@ import fs from "fs"
 import path from "path"
 import { hashedUrl } from "./assets.js"
 import { posix } from "./log.js"
+import { REDIRECT_PAGE, withRedirect } from "./redirects.js"
 import { seoTags } from "./seo.js"
 import { includeHtml, onlyAttrs, parseAttrs, parseTemplate, renderNodes } from "./template.js"
 
@@ -152,7 +153,9 @@ export function renderPage(site, state, route, hashed) {
   let template = state.templates.get(route.source)
   if (template === undefined) {
     const partials = new Set()
-    const html = includeHtml(site.src, fs.readFileSync(path.join(site.pages, route.source), "utf8"), from, partials)
+    const file = path.join(site.pages, route.source)
+    const page = route.redirect && !fs.existsSync(file) ? REDIRECT_PAGE : fs.readFileSync(file, "utf8")
+    const html = includeHtml(site.src, page, from, partials)
     template = { nodes: parseTemplate(html, from), partials }
     state.templates.set(route.source, template)
   }
@@ -174,5 +177,6 @@ export function renderPage(site, state, route, hashed) {
   // A tag none of the above could read, like src='...', would be written as it is
   const unread = html.match(/<\/?x-[a-z][^>]*>?/)
   if (unread) throw new Error(`${from}: can't read ${unread[0]}, its attributes take double quotes: name="value"`)
-  return site.activeLinks ? markActiveLinks(site.activeLinks, route, html) : html
+  const finished = route.redirect ? withRedirect(site, route.redirect, html) : html
+  return site.activeLinks ? markActiveLinks(site.activeLinks, route, finished) : finished
 }

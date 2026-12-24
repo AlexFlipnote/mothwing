@@ -2,6 +2,7 @@ import fs from "fs"
 import path from "path"
 import { pathToFileURL } from "url"
 import { log } from "./log.js"
+import { checkRedirects } from "./redirects.js"
 
 export const CONFIG_FILE = "mothwing.config.js"
 
@@ -20,6 +21,10 @@ export const CONFIG_FILE = "mothwing.config.js"
  * @property {string} [data] The data folder, its files are in every page by their name: projects.json -> {{ projects }}.
  *   Left out of the build. "data"
  * @property {string} [notFound] The 404 page, in the pages folder. Kept in the build's root, out of the sitemap. "404.html"
+ * @property {Record<string, string>} [redirects] Pages that moved, old path to new, or to a full URL elsewhere:
+ *   { "/old/": "/new/" }. Each gets a page that sends its visitors on, kept out of the sitemap
+ * @property {string} [redirectPage] Your own page for the redirects, in the pages folder, with {{ redirect.to }} and
+ *   {{ redirect.from }}. Without the file they get a plain one. "redirect.html"
  * @property {JsConfig} [js] The JS to bundle
  * @property {Record<string, string>} [sass] Sass to compile, source to output: { "scss/index.scss": "css/index.css" }.
  *   Needs sass installed
@@ -125,7 +130,7 @@ export const CONFIG_FILE = "mothwing.config.js"
  */
 
 const OPTIONS = [
-  "domain", "src", "out", "pages", "partials", "data", "notFound", "js", "sass", "exclude", "rerender", "seo", "minify", "csp",
+  "domain", "src", "out", "pages", "partials", "data", "notFound", "redirects", "redirectPage", "js", "sass", "exclude", "rerender", "seo", "minify", "csp",
   "sitemap", "robots", "cname", "activeLinks", "tags", "transforms", "after", "esbuild"
 ]
 
@@ -168,6 +173,12 @@ export function resolveConfig(config, root) {
   if (!config.domain && config.sitemap) throw new Error(`${CONFIG_FILE}: sitemap needs a domain to build absolute URLs. Set domain in ${CONFIG_FILE} or turn sitemap off.`)
   if (!config.domain && config.cname) throw new Error(`${CONFIG_FILE}: cname needs a domain to write the CNAME file. Set domain in ${CONFIG_FILE} or turn cname off.`)
 
+  try {
+    checkRedirects(config.redirects ?? {})
+  } catch (error) {
+    throw new Error(`${CONFIG_FILE}: ${/** @type {Error} */ (error).message}`)
+  }
+
   const src = path.resolve(root, config.src ?? "src")
   const pages = config.pages ?? "pages"
   const partials = config.partials ?? "partials"
@@ -184,6 +195,8 @@ export function resolveConfig(config, root) {
     partials,
     data,
     notFound: config.notFound ?? "404.html",
+    redirects: config.redirects ?? {},
+    redirectPage: config.redirectPage ?? "redirect.html",
     js: {
       scripts: config.js?.scripts ?? [],
       modules,

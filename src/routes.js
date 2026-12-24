@@ -3,6 +3,7 @@ import path from "path"
 import { pathToFileURL } from "url"
 import { slug } from "./html.js"
 import { posix } from "./log.js"
+import { redirectRoutes } from "./redirects.js"
 import { lookup } from "./template.js"
 
 /**
@@ -15,6 +16,7 @@ import { lookup } from "./template.js"
  * @property {Record<string, any>} props Its own values, the data folder's are added when it's rendered
  * @property {string[]} sources Files its content comes from, relative to src, for the sitemap's lastmod
  * @property {boolean} [noindex] Set once it's rendered, by <x-seo noindex>, to leave it out of the sitemap
+ * @property {string} [redirect] Where it sends its visitors, for the page of one of the config's redirects
  */
 
 /**
@@ -53,7 +55,7 @@ const urlSafe = (slug) => /^[\w-][\w.-]*$/.test(slug)
  * - [projects.name].html is a page per item of the data folder's projects, by its name, the item is {{ page }}
  * - [name].html is a page per item its .data.js returns, each `{ slug, ...values }`
  * A .data.js can return a `sources` list (relative to src) of the files it's made from, for the sitemap's dates.
- * Two pages can't be written to the same place.
+ * The config's redirects come last, a page each. Two pages can't be written to the same place.
  * @param {import("./config.js").Site} site
  * @param {import("./data.js").SiteData} siteData
  * @param {Set<string>} [only] Just these pages, relative to the pages folder
@@ -63,8 +65,11 @@ export async function listRoutes(site, siteData, only) {
   const pagesDir = posix(path.relative(site.src, site.pages))
   /** @param {string} file */
   const sortKey = (file) => file.replace(/index\.html$/, "")
+  const redirects = redirectRoutes(site)
   const files = htmlFiles(site.pages)
     .filter(file => !only || only.has(file))
+    // It's only for the redirects, a site without any can have a page by that name
+    .filter(file => !redirects.length || file !== site.redirectPage)
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
   const routes = []
 
@@ -105,10 +110,13 @@ export async function listRoutes(site, siteData, only) {
     }
   }
 
+  if (!only || only.has(site.redirectPage)) routes.push(...redirects)
+
   // A [name].html page can land on another file's page, which would quietly win
   const outputs = new Map()
-  for (const { source, output } of routes) {
+  for (const { source, output, url, redirect } of routes) {
     const other = outputs.get(output)
+    if (other && redirect) throw new Error(`redirects: "${url}" is a page already, ${pagesDir}/${other}`)
     if (other && other !== source) throw new Error(`${pagesDir}/${source}: makes ${output}, which ${pagesDir}/${other} makes too`)
     outputs.set(output, source)
   }
