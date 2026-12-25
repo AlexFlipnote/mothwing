@@ -64,7 +64,7 @@ export const redirectRoutes = (site) => Object.entries(site.redirects).map(([fro
   source: site.redirectPage,
   output: redirectOutput(from),
   url: from,
-  props: { redirect: { from, to } },
+  props: { redirect: { from, to, delay: site.redirectDelay } },
   sources: [],
   redirect: to
 }))
@@ -89,7 +89,7 @@ export function withRedirect(site, to, html) {
   const url = redirectUrl(site, to)
   const tags = [
     ...url && !/<link\b[^>]*\brel=["']?canonical\b/i.test(html) ? [`<link rel="canonical" href="${escapeHtml(url)}">`] : [],
-    ...!/<meta\b[^>]*\bhttp-equiv=["']?refresh\b/i.test(html) ? [`<meta http-equiv="refresh" content="0; url=${escapeHtml(to)}">`] : []
+    ...!/<meta\b[^>]*\bhttp-equiv=["']?refresh\b/i.test(html) ? [`<meta http-equiv="refresh" content="${site.redirectDelay}; url=${escapeHtml(to)}">`] : []
   ]
   return html.replace(/([ \t]*)<meta charset[^>]*>/i, (charset, space) => [charset, ...tags.map(tag => space + tag)].join("\n"))
 }

@@ -721,6 +721,16 @@ describe("redirects", () => {
     assert.ok(page.includes("Content-Security-Policy"))
   })
 
+  it("waits redirectDelay seconds, which the page can show", async () => {
+    const plain = await buildRedirects({ redirects: { "/old/": "/new/" }, redirectDelay: 3 })
+    assert.ok(plain("old/index.html").includes("content=\"3; url=/new/\""))
+    const own = await buildRedirects({ redirects: { "/old/": "/new/" }, redirectDelay: 3 }, { "redirect.html": "<meta charset=\"utf-8\"><p>In {{ redirect.delay }}s</p>" })
+    assert.ok(own("old/index.html").includes("<p>In 3s</p>"))
+    for (const redirectDelay of [-1, 1.5, NaN, "3"]) {
+      assert.throws(() => resolveConfig({ redirectDelay: /** @type {any} */ (redirectDelay) }, ROOT), /redirectDelay has to be whole seconds/)
+    }
+  })
+
   it("fails on a redirect to nothing, naming it", async () => {
     await assert.rejects(buildRedirects({ redirects: { "/old/": "/gone/" } }, { "redirect.html": "<meta charset=\"utf-8\"><p>Moved</p>" }), /\/gone\/ on the redirect from \/old\//)
   })

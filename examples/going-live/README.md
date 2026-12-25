@@ -54,7 +54,7 @@ They get a plain page saying where it moved to, which most never see. To make it
 <p>Flown off to <a href="{{ redirect.to }}">{{ redirect.to }}</a></p>
 ```
 
-`{{ redirect.from }}` is the old path. The redirect itself is added after the `<meta charset>`, and happens at once. For a page people get to read first, write it yourself with the seconds to wait, `<meta http-equiv="refresh" content="3; url={{ redirect.to }}">`. Search engines take only one without a wait as moved for good.
+`{{ redirect.from }}` is the old path. The redirect itself is added after the `<meta charset>`, and happens at once. For a page people get to read first, set `redirectDelay: 3` to wait that many seconds, `{{ redirect.delay }}` on the page. Search engines take only a redirect without a wait as moved for good.
 
 A `?query` or `#hash` on the old link isn't passed on, as that takes a script. A redirect to nothing, in a circle, or from a page that still exists fails the build.
 

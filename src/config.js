@@ -23,8 +23,10 @@ export const CONFIG_FILE = "mothwing.config.js"
  * @property {string} [notFound] The 404 page, in the pages folder. Kept in the build's root, out of the sitemap. "404.html"
  * @property {Record<string, string>} [redirects] Pages that moved, old path to new, or to a full URL elsewhere:
  *   { "/old/": "/new/" }. Each gets a page that sends its visitors on, kept out of the sitemap
- * @property {string} [redirectPage] Your own page for the redirects, in the pages folder, with {{ redirect.to }} and
- *   {{ redirect.from }}. Without the file they get a plain one. "redirect.html"
+ * @property {string} [redirectPage] Your own page for the redirects, in the pages folder, with {{ redirect.to }},
+ *   {{ redirect.from }} and {{ redirect.delay }}. Without the file they get a plain one. "redirect.html"
+ * @property {number} [redirectDelay] Whole seconds a redirect's page shows before it sends its visitors on. Search
+ *   engines take only 0 as moved for good. 0
  * @property {JsConfig} [js] The JS to bundle
  * @property {Record<string, string>} [sass] Sass to compile, source to output: { "scss/index.scss": "css/index.css" }.
  *   Needs sass installed
@@ -130,7 +132,7 @@ export const CONFIG_FILE = "mothwing.config.js"
  */
 
 const OPTIONS = [
-  "domain", "src", "out", "pages", "partials", "data", "notFound", "redirects", "redirectPage", "js", "sass", "exclude", "rerender", "seo", "minify", "csp",
+  "domain", "src", "out", "pages", "partials", "data", "notFound", "redirects", "redirectPage", "redirectDelay", "js", "sass", "exclude", "rerender", "seo", "minify", "csp",
   "sitemap", "robots", "cname", "activeLinks", "tags", "transforms", "after", "esbuild"
 ]
 
@@ -179,6 +181,9 @@ export function resolveConfig(config, root) {
     throw new Error(`${CONFIG_FILE}: ${/** @type {Error} */ (error).message}`)
   }
 
+  const redirectDelay = config.redirectDelay ?? 0
+  if (!Number.isInteger(redirectDelay) || redirectDelay < 0) throw new Error(`${CONFIG_FILE}: redirectDelay has to be whole seconds, 0 or more`)
+
   const src = path.resolve(root, config.src ?? "src")
   const pages = config.pages ?? "pages"
   const partials = config.partials ?? "partials"
@@ -197,6 +202,7 @@ export function resolveConfig(config, root) {
     notFound: config.notFound ?? "404.html",
     redirects: config.redirects ?? {},
     redirectPage: config.redirectPage ?? "redirect.html",
+    redirectDelay,
     js: {
       scripts: config.js?.scripts ?? [],
       modules,
